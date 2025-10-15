@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sentence Scramble Game</title>
+<style>
+  :root{
+    --bg:#0b1220; --card:#121a2b; --ink:#e6ecff; --muted:#9fb0d9; --accent:#5b8cff; --good:#22c55e; --bad:#ef4444; --warn:#f59e0b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:linear-gradient(180deg,#0b1220,#0e1730 40%,#0b1220);color:var(--ink);min-height:100dvh;}
+  .wrap{max-width:920px;margin:0 auto;padding:24px}
+  header{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:16px}
+  .title{font-size:clamp(20px,2.4vw,28px);font-weight:800;letter-spacing:.4px}
+  .sub{color:var(--muted);font-size:.95rem}
+  .card{background:var(--card);border:1px solid rgba(255,255,255,.08);box-shadow:0 10px 30px rgba(0,0,0,.25);border-radius:16px;padding:18px}
+  .row{display:flex;gap:12px;flex-wrap:wrap}
+  .chip{padding:10px 12px;border-radius:12px;background:#17223b;border:1px solid rgba(255,255,255,.09);cursor:pointer;user-select:none;transition:.2s transform,.2s opacity}
+  .chip:hover{transform:translateY(-1px)}
+  .chip[disabled]{opacity:.55;cursor:not-allowed}
+  .zones{display:grid;grid-template-columns:1fr;gap:14px;margin:14px 0}
+  @media(min-width:720px){.zones{grid-template-columns:1fr 1fr}}
+  .zone{min-height:72px;padding:12px;border-radius:14px;background:#0f1730;border:1px dashed rgba(255,255,255,.16)}
+  .zone h3{margin:0 0 8px 0;font-size:.9rem;color:var(--muted);font-weight:600}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+  button{background:#1b2a52;color:var(--ink);border:1px solid rgba(255,255,255,.12);padding:10px 14px;border-radius:12px;font-weight:600;cursor:pointer}
+  button.primary{background:var(--accent);border-color:transparent;color:white}
+  button.good{background:rgba(34,197,94,.15);border-color:rgba(34,197,94,.35)}
+  button.bad{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.3)}
+  .hud{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+  .stat{background:#101933;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:10px 12px}
+  .stat .k{font-size:.8rem;color:var(--muted)}
+  .stat .v{font-size:1.2rem;font-weight:800}
+  .status{margin-top:10px;font-weight:700}
+  .status.ok{color:var(--good)}
+  .status.no{color:var(--bad)}
+  .hint{color:var(--muted);font-size:.95rem}
+  details{margin-top:8px}
+  summary{cursor:pointer;color:var(--muted)}
+  .footer{margin-top:18px;color:var(--muted);font-size:.85rem}
+  .inline-input{width:100%;padding:10px 12px;border-radius:10px;background:#0f1730;color:var(--ink);border:1px solid rgba(255,255,255,.14)}
+  .small{font-size:.85rem}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="title">Sentence Scramble</div>
+        <div class="sub">Click words in order to rebuild the sentence. Tap again to remove. Drag‑and‑drop also works.</div>
+      </div>
+      <div>
+        <button id="btnShuffle">Shuffle</button>
+      </div>
+    </header>
+
+    <div class="hud">
+      <div class="stat"><div class="k">Round</div><div class="v" id="round">1/1</div></div>
+      <div class="stat"><div class="k">Score</div><div class="v" id="score">0</div></div>
+      <div class="stat"><div class="k">Streak</div><div class="v" id="streak">0</div></div>
+      <div class="stat"><div class="k">Best</div><div class="v" id="best">0</div></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="align-items:center;justify-content:space-between;margin-bottom:8px">
+        <div class="hint" id="meta">Level: Mixed • Mode: Click / Drag</div>
+        <div class="row small">
+          <label><input type="checkbox" id="chkTimer" /> Timer</label>
+          <span id="timer" class="hint" style="margin-left:8px">—</span>
+        </div>
+      </div>
+
+      <div class="zones">
+        <div class="zone" id="bankZone">
+          <h3>Word Bank</h3>
+          <div id="bank" class="row" aria-label="Scrambled words"></div>
+        </div>
+        <div class="zone" id="answerZone">
+          <h3>Your Answer</h3>
+          <div id="answer" class="row" aria-label="Your sentence"></div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="primary" id="btnCheck">Check (Enter)</button>
+        <button class="good" id="btnNext">Next ▶</button>
+        <button class="bad" id="btnClear">Clear</button>
+        <button id="btnReveal">Reveal</button>
+      </div>
+
+      <div id="feedback" class="status" aria-live="polite"></div>
+      <details id="hintBox">
+        <summary>Show hint / translation</summary>
+        <div id="hintText" class="hint"></div>
+      </details>
+    </div>
+
+    <details class="card" style="margin-top:14px">
+      <summary>➕ Add / edit your own sentences (JSON)</summary>
+      <p class="hint">Each item: <code>{"text": "...", "hint": "(optional translation / clue)"}</code>. Supports any language.</p>
+      <textarea id="editor" class="inline-input" rows="8"></textarea>
+      <div class="actions">
+        <button id="btnLoad">Load This List</button>
+        <button id="btnDownload">Download JSON</button>
+        <button id="btnReset">Reset to Default</button>
+      </div>
+    </details>
+
+    <div class="footer">Built with plain HTML, CSS, and JS. No frameworks. © 2025</div>
+  </div>
+
+<script>
+  // ===== Utility =====
+  const $ = (sel)=>document.querySelector(sel);
+  const $$ = (sel)=>Array.from(document.querySelectorAll(sel));
+  function shuffle(arr){
+    const a = arr.slice();
+    for(let i=a.length-1;i>0;i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [a[i],a[j]]=[a[j],a[i]]
+    }
+    return a;
+  }
+  function tokenize(sentence){
+    // Split by spaces but keep punctuation tokens. Works for multi‑byte scripts as well.
+    // Treat standard punctuation as standalone tokens.
+    const pattern = /([、。．，,\.!?;:…“”"'()\[\]{}]|\s+)/u;
+    const raw = sentence.trim().split(pattern).filter(x=>x!=="" && !/^\s+$/.test(x));
+    // Merge spaces back into tokens? We'll ignore spaces as tokens and rebuild spacing smartly.
+    return raw.filter(t=>!/^\s+$/.test(t));
+  }
+  function renderSentenceFromTokens(tokens){
+    // Join with spaces, then fix spacing before punctuation for Latin scripts.
+    const joined = tokens.join(' ')
+      .replace(/\s+([,\.!?;:])/g,'$1')
+      .replace(/([“(\[])/g,'$1')
+      .replace(/([)\]])/g,'$1');
+    return joined
+      .replace(/\s+([、。．，…])/g,'$1');
+  }
+
+  // ===== Game State =====
+  const defaultItems = [
+    { text: 'I usually study English in the evening.', hint: '普段は夕方に英語を勉強します。' },
+    { text: 'She bought a new laptop last weekend.', hint: '先週末に新しいノートPCを買った。' },
+    { text: 'Because it was raining, we took a taxi.', hint: '雨だったのでタクシーに乗った。' },
+    { text: 'Learning by doing is both fun and effective.', hint: '実践で学ぶのは楽しく効果的。' },
+    { text: '東京の電車は時間に正確です。', hint: 'JP→EN: Trains in Tokyo are punctual.' },
+    { text: '私は毎朝コーヒーを飲みます。', hint: 'I drink coffee every morning.' },
+    { text: 'The children are listening carefully to the instructions.', hint: '子どもたちは説明を注意深く聞いている。' },
+    { text: 'If you have any questions, please raise your hand.', hint: '質問があれば手を挙げてください。' },
+  ];
+
+  let items = JSON.parse(localStorage.getItem('ss_items')||'null') || defaultItems;
+  let order = items.map((_,i)=>i);
+  let idx = 0, score=0, streak=0, best=Number(localStorage.getItem('ss_best')||0);
+  let timerOn=false, timeLeft=0, timerId=null;
+
+  // ===== Elements =====
+  const elBank = $('#bank');
+  const elAns = $('#answer');
+  const elRound = $('#round');
+  const elScore = $('#score');
+  const elStreak = $('#streak');
+  const elBest = $('#best');
+  const elFeedback = $('#feedback');
+  const elHintText = $('#hintText');
+  const elTimer = $('#timer');
+  const editor = $('#editor');
+
+  // ===== Setup =====
+  function init(){
+    order = shuffle(items.map((_,i)=>i));
+    idx = 0; score=0; streak=0; updateHud();
+    renderEditor();
+    loadRound();
+  }
+
+  function renderEditor(){
+    editor.value = JSON.stringify(items, null, 2);
+  }
+
+  function updateHud(){
+    elRound.textContent = `${idx+1}/${items.length}`;
+    elScore.textContent = score;
+    elStreak.textContent = streak;
+    elBest.textContent = best;
+  }
+
+  function clearZone(zone){
+    zone.innerHTML='';
+  }
+
+  function makeChip(token){
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.type = 'button';
+    b.textContent = token;
+    b.draggable = true;
+    b.addEventListener('click',()=>moveChip(b));
+    b.addEventListener('dragstart',e=>{
+      e.dataTransfer.setData('text/plain','chip');
+      b.classList.add('dragging');
+    });
+    b.addEventListener('dragend',()=>b.classList.remove('dragging'));
+    return b;
+  }
+
+  function moveChip(btn){
+    const parent = btn.parentElement;
+    if(parent===elBank){ elAns.appendChild(btn); }
+    else { elBank.appendChild(btn); }
+  }
+
+  function setupDnD(zone){
+    zone.addEventListener('dragover',e=>{
+      e.preventDefault();
+      const dragging = document.querySelector('.dragging');
+      const after = getDragAfterElement(zone, e.clientX);
+      if(after==null){ zone.appendChild(dragging); }
+      else { zone.insertBefore(dragging, after); }
+    });
+  }
+  function getDragAfterElement(container, x){
+    const els = [...container.querySelectorAll('.chip:not(.dragging)')];
+    return els.reduce((closest,child)=>{
+      const box = child.getBoundingClientRect();
+      const offset = x - (box.left + box.width/2);
+      if(offset<0 && offset>closest.offset){
+        return {offset, element: child};
+      } else return closest;
+    }, {offset: Number.NEGATIVE_INFINITY}).element;
+  }
+
+  function loadRound(){
+    clearZone(elBank); clearZone(elAns);
+    elFeedback.textContent='';
+    const item = items[order[idx]];
+    const tokens = tokenize(item.text);
+    const scrambled = shuffle(tokens);
+    $('#meta').textContent = `Level: Mixed • Tokens: ${tokens.length}`;
+    $('#hintText').textContent = item.hint||'';
+
+    scrambled.forEach(t=>elBank.appendChild(makeChip(t)));
+  }
+
+  function currentAnswerTokens(){
+    return $$('#answer .chip').map(b=>b.textContent);
+  }
+
+  function check(){
+    const correct = tokenize(items[order[idx]].text);
+    const guess = currentAnswerTokens();
+    const ok = correct.length===guess.length && correct.every((t,i)=>t===guess[i]);
+    if(ok){
+      elFeedback.textContent = '✔ Correct!';
+      elFeedback.className='status ok';
+      score += Math.max(1, Math.round(10 + (timerOn? timeLeft/2 : 0) + streak));
+      streak += 1; if(score>best){ best=score; localStorage.setItem('ss_best', String(best)); }
+      updateHud();
+      $('#btnNext').focus();
+      stopTimer();
+    } else {
+      elFeedback.textContent = '✖ Not yet. Keep going!';
+      elFeedback.className='status no';
+      streak = 0; updateHud();
+    }
+  }
+
+  function next(){
+    stopTimer();
+    if(idx < items.length-1){ idx++; loadRound(); startTimerMaybe(); updateHud(); }
+    else { finish(); }
+  }
+
+  function finish(){
+    elFeedback.textContent = `🏁 Finished! Score: ${score}`;
+    elFeedback.className='status ok';
+  }
+
+  function clearAnswer(){
+    $$('#answer .chip').forEach(b=>elBank.appendChild(b));
+    elFeedback.textContent='';
+  }
+
+  function reveal(){
+    clearZone(elAns);
+    const correct = tokenize(items[order[idx]].text);
+    correct.forEach(t=>elAns.appendChild(makeChip(t)));
+    elFeedback.textContent='💡 Revealed the answer.';
+    elFeedback.className='status';
+    streak = 0; updateHud();
+    stopTimer();
+  }
+
+  // ===== Timer =====
+  function startTimerMaybe(){
+    timerOn = $('#chkTimer').checked;
+    if(!timerOn){ elTimer.textContent='—'; return; }
+    timeLeft = 45; // seconds per round
+    elTimer.textContent = timeLeft + 's';
+    timerId = setInterval(()=>{
+      timeLeft--; elTimer.textContent = timeLeft + 's';
+      if(timeLeft<=0){
+        stopTimer();
+        elFeedback.textContent = '⏰ Time up!';
+        elFeedback.className='status no';
+      }
+    },1000);
+  }
+  function stopTimer(){ if(timerId){ clearInterval(timerId); timerId=null; } }
+
+  // ===== Events =====
+  $('#btnCheck').addEventListener('click', check);
+  $('#btnNext').addEventListener('click', next);
+  $('#btnClear').addEventListener('click', clearAnswer);
+  $('#btnReveal').addEventListener('click', reveal);
+  $('#btnShuffle').addEventListener('click', loadRound);
+  $('#chkTimer').addEventListener('change', startTimerMaybe);
+  document.addEventListener('keydown', e=>{
+    if(e.key==='Enter'){ check(); }
+  });
+
+  setupDnD(elBank); setupDnD(elAns);
+
+  // ===== Editor =====
+  $('#btnLoad').addEventListener('click',()=>{
+    try{
+      const obj = JSON.parse(editor.value);
+      if(!Array.isArray(obj)) throw new Error('JSON must be an array');
+      items = obj.map(it=>({ text:String(it.text||'').trim(), hint: it.hint? String(it.hint): '' })).filter(it=>it.text);
+      localStorage.setItem('ss_items', JSON.stringify(items));
+      init();
+    }catch(err){
+      alert('Invalid JSON: '+err.message);
+    }
+  });
+  $('#btnDownload').addEventListener('click',()=>{
+    const blob = new Blob([editor.value], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'sentences.json'; a.click();
+    setTimeout(()=>URL.revokeObjectURL(url), 2000);
+  });
+  $('#btnReset').addEventListener('click',()=>{
+    items = defaultItems.slice();
+    localStorage.removeItem('ss_items');
+    renderEditor(); init();
+  });
+
+  // Kickoff
+  init(); startTimerMaybe();
+</script>
+</body>
+</html>
